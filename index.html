@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AI C++ IDE</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: #111;
+      color: #eee;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      padding: 8px 12px;
+      background: #181818;
+      border-bottom: 1px solid #333;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 14px;
+    }
+    header span.title { font-weight: 600; }
+    header span.status { font-size: 12px; opacity: 0.7; }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 2fr 1.2fr;
+      grid-template-rows: 1.2fr 1fr;
+      grid-template-areas:
+        "editor ai"
+        "io     ai";
+      gap: 6px;
+      padding: 6px;
+    }
+
+    #editor-pane { grid-area: editor; display: flex; flex-direction: column; }
+    #ai-pane     { grid-area: ai; display: flex; flex-direction: column; }
+    #io-pane     { grid-area: io; display: flex; flex-direction: column; }
+
+    .panel {
+      border: 1px solid #333;
+      border-radius: 4px;
+      background: #151515;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .panel-header {
+      padding: 4px 8px;
+      background: #1f1f1f;
+      border-bottom: 1px solid #333;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .panel-header span.label { font-weight: 600; }
+    .panel-header .right { display: flex; gap: 4px; align-items: center; }
+
+    .panel-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 4px;
+      gap: 4px;
+      overflow: hidden;
+    }
+
+    textarea, pre, input, select {
+      background: #101010;
+      color: #eee;
+      border: 1px solid #333;
+      border-radius: 3px;
+      font-family: "JetBrains Mono", "Fira Code", monospace;
+      font-size: 12px;
+      padding: 4px;
+    }
+    textarea {
+      width: 100%;
+      height: 100%;
+      resize: none;
+    }
+    pre {
+      margin: 0;
+      padding: 4px;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      overflow: auto;
+    }
+
+    button {
+      background: #2b6cb0;
+      color: #eee;
+      border: 1px solid #1a4f80;
+      border-radius: 3px;
+      padding: 3px 8px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: #333;
+      border-color: #444;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    .row {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+    }
+    .row > * { flex: 1; }
+    .row.compact > * { flex: 0; }
+
+    .small-label {
+      font-size: 11px;
+      opacity: 0.8;
+    }
+
+    #ai-messages {
+      flex: 1;
+      border: 1px solid #333;
+      border-radius: 3px;
+      padding: 4px;
+      overflow-y: auto;
+      font-size: 12px;
+      background: #101010;
+    }
+    .msg {
+      margin-bottom: 6px;
+      padding-bottom: 4px;
+      border-bottom: 1px dashed #333;
+    }
+    .msg:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+    }
+    .msg .role {
+      font-weight: 600;
+      font-size: 11px;
+      opacity: 0.8;
+    }
+    .msg .text {
+      margin-top: 2px;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+
+    footer {
+      padding: 4px 8px;
+      background: #181818;
+      border-top: 1px solid #333;
+      font-size: 11px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      opacity: 0.8;
+    }
+
+    @media (max-width: 900px) {
+      main {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto auto auto;
+        grid-template-areas:
+          "editor"
+          "io"
+          "ai";
+      }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <span class="title">AI C++ IDE</span>
+  <span class="status" id="status">Idle</span>
+</header>
+
+<main>
+  <!-- C++ Editor -->
+  <section id="editor-pane" class="panel">
+    <div class="panel-header">
+      <span class="label">C++ Source</span>
+      <div class="right">
+        <button id="btn-run">Run</button>
+        <button id="btn-format" class="secondary">Format</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <textarea id="cpp-code">
+// Minimal sample
+#include &lt;iostream&gt;
+using namespace std;
+
+int main() {
+    int n;
+    if (!(cin &gt;&gt; n)) return 0;
+    cout &lt;&lt; "You entered: " &lt;&lt; n &lt;&lt; "\n";
+    return 0;
+}
+      </textarea>
+      <div class="row compact">
+        <span class="small-label">Compiler:</span>
+        <select id="compiler">
+          <option value="gcc">g++ (GCC)</option>
+          <option value="clang">clang++</option>
+          <option value="msvc">MSVC</option>
+        </select>
+        <span class="small-label">Std:</span>
+        <select id="cpp-std">
+          <option value="c++11">C++11</option>
+          <option value="c++14">C++14</option>
+          <option value="c++17" selected>C++17</option>
+          <option value="c++20">C++20</option>
+        </select>
+      </div>
+      <input id="compiler-flags" placeholder="Extra flags (e.g. -O2 -Wall)" />
+    </div>
+  </section>
+
+  <!-- IO Panel -->
+  <section id="io-pane" class="panel">
+    <div class="panel-header">
+      <span class="label">Program IO</span>
+      <div class="right">
+        <button id="btn-clear-io" class="secondary">Clear</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <span class="small-label">STDIN</span>
+      <textarea id="stdin" style="height: 80px;">42</textarea>
+      <span class="small-label">STDOUT / STDERR</span>
+      <pre id="stdout"></pre>
+      <span class="small-label">Build log</span>
+      <pre id="build-log"></pre>
+    </div>
+  </section>
+
+  <!-- AI Panel -->
+  <section id="ai-pane" class="panel">
+    <div class="panel-header">
+      <span class="label">AI Assistant</span>
+      <div class="right">
+        <button id="btn-ai-explain" class="secondary">Explain code</button>
+        <button id="btn-ai-review" class="secondary">Review</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div id="ai-messages"></div>
+      <textarea id="ai-input" placeholder="Ask about this C++ code, errors, optimizations, or design..."></textarea>
+      <div class="row compact">
+        <button id="btn-ai-send">Ask AI</button>
+        <span class="small-label" style="text-align:right;">Backend: /api/ai &amp; /api/run-cpp</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>Local, single-file shell. No telemetry. Wire to your own backend.</span>
+  <span id="footer-hint">Ready</span>
+</footer>
+
+<script>
+  const statusEl = document.getElementById('status');
+  const footerHintEl = document.getElementById('footer-hint');
+
+  const codeEl = document.getElementById('cpp-code');
+  const stdinEl = document.getElementById('stdin');
+  const stdoutEl = document.getElementById('stdout');
+  const buildLogEl = document.getElementById('build-log');
+  const compilerEl = document.getElementById('compiler');
+  const cppStdEl = document.getElementById('cpp-std');
+  const flagsEl = document.getElementById('compiler-flags');
+
+  const btnRun = document.getElementById('btn-run');
+  const btnFormat = document.getElementById('btn-format');
+  const btnClearIO = document.getElementById('btn-clear-io');
+
+  const aiMessagesEl = document.getElementById('ai-messages');
+  const aiInputEl = document.getElementById('ai-input');
+  const btnAiSend = document.getElementById('btn-ai-send');
+  const btnAiExplain = document.getElementById('btn-ai-explain');
+  const btnAiReview = document.getElementById('btn-ai-review');
+
+  function setStatus(text) {
+    statusEl.textContent = text;
+  }
+  function setFooter(text) {
+    footerHintEl.textContent = text;
+  }
+
+  function appendMessage(role, text) {
+    const div = document.createElement('div');
+    div.className = 'msg';
+    const r = document.createElement('div');
+    r.className = 'role';
+    r.textContent = role;
+    const t = document.createElement('div');
+    t.className = 'text';
+    t.textContent = text;
+    div.appendChild(r);
+    div.appendChild(t);
+    aiMessagesEl.appendChild(div);
+    aiMessagesEl.scrollTop = aiMessagesEl.scrollHeight;
+  }
+
+  // --- Backend contracts (you wire these) ---
+  //
+  // POST /api/run-cpp
+  // Request JSON:
+  // {
+  //   "code": "<string>",
+  //   "stdin": "<string>",
+  //   "compiler": "gcc" | "clang" | "msvc",
+  //   "std": "c++11" | "c++14" | "c++17" | "c++20",
+  //   "flags": "<string>"
+  // }
+  //
+  // Response JSON:
+  // {
+  //   "stdout": "<string>",
+  //   "stderr": "<string>",
+  //   "buildLog": "<string>",
+  //   "exitCode": <number>
+  // }
+  //
+  // POST /api/ai
+  // Request JSON:
+  // {
+  //   "prompt": "<string>",
+  //   "code": "<string>",
+  //   "context": {
+  //     "compiler": "<string>",
+  //     "std": "<string>",
+  //     "flags": "<string>",
+  //     "lastBuildLog": "<string>",
+  //     "lastStdout": "<string>"
+  //   }
+  // }
+  //
+  // Response JSON:
+  // {
+  //   "reply": "<string>"
+  // }
+
+  async function runCpp() {
+    const payload = {
+      code: codeEl.value,
+      stdin: stdinEl.value,
+      compiler: compilerEl.value,
+      std: cppStdEl.value,
+      flags: flagsEl.value || ""
+    };
+
+    setStatus('Running...');
+    setFooter('Sending to /api/run-cpp');
+    btnRun.disabled = true;
+    stdoutEl.textContent = '';
+    buildLogEl.textContent = '';
+
+    try {
+      const res = await fetch('/api/run-cpp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        const text = await res.text();
+        buildLogEl.textContent = 'HTTP ' + res.status + ': ' + text;
+        setStatus('Run failed');
+        return;
+      }
+
+      const data = await res.json();
+      stdoutEl.textContent = (data.stdout || '') + (data.stderr || '');
+      buildLogEl.textContent = (data.buildLog || '') + '\nExit code: ' + data.exitCode;
+      setStatus('Run complete');
+      setFooter('Exit code ' + data.exitCode);
+      lastRunContext.lastBuildLog = data.buildLog || '';
+      lastRunContext.lastStdout = data.stdout || '';
+    } catch (err) {
+      buildLogEl.textContent = 'Error: ' + err;
+      setStatus('Run error');
+      setFooter('Run error');
+    } finally {
+      btnRun.disabled = false;
+    }
+  }
+
+  const lastRunContext = {
+    lastBuildLog: '',
+    lastStdout: ''
+  };
+
+  async function callAI(promptText) {
+    if (!promptText.trim()) return;
+    appendMessage('You', promptText);
+    setStatus('AI thinking...');
+    setFooter('Sending to /api/ai');
+    btnAiSend.disabled = true;
+    btnAiExplain.disabled = true;
+    btnAiReview.disabled = true;
+
+    const payload = {
+      prompt: promptText,
+      code: codeEl.value,
+      context: {
+        compiler: compilerEl.value,
+        std: cppStdEl.value,
+        flags: flagsEl.value || '',
+        lastBuildLog: lastRunContext.lastBuildLog,
+        lastStdout: lastRunContext.lastStdout
+      }
+    };
+
+    try {
+      const res = await fetch('/api/ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        const text = await res.text();
+        appendMessage('AI (error)', 'HTTP ' + res.status + ': ' + text);
+        setStatus('AI error');
+        setFooter('AI error');
+        return;
+      }
+
+      const data = await res.json();
+      appendMessage('AI', data.reply || '[empty reply]');
+      setStatus('AI done');
+      setFooter('AI reply received');
+    } catch (err) {
+      appendMessage('AI (error)', String(err));
+      setStatus('AI error');
+      setFooter('AI error');
+    } finally {
+      btnAiSend.disabled = false;
+      btnAiExplain.disabled = false;
+      btnAiReview.disabled = false;
+    }
+  }
+
+  // --- Simple local formatter stub (no backend) ---
+  function naiveFormatCpp() {
+    // This is intentionally minimal; replace with real formatter (clang-format) via backend if you want.
+    const src = codeEl.value
+      .replace(/\t/g, '    ')
+      .replace(/\r\n/g, '\n');
+    codeEl.value = src;
+    setFooter('Naive format applied (tabs → spaces, normalized newlines)');
+  }
+
+  // --- Event wiring ---
+  btnRun.addEventListener('click', runCpp);
+  btnFormat.addEventListener('click', naiveFormatCpp);
+  btnClearIO.addEventListener('click', () => {
+    stdinEl.value = '';
+    stdoutEl.textContent = '';
+    buildLogEl.textContent = '';
+    setFooter('IO cleared');
+  });
+
+  btnAiSend.addEventListener('click', () => {
+    const text = aiInputEl.value;
+    aiInputEl.value = '';
+    callAI(text);
+  });
+
+  btnAiExplain.addEventListener('click', () => {
+    callAI('Explain this C++ code step by step and describe what it does.');
+  });
+
+  btnAiReview.addEventListener('click', () => {
+    callAI('Review this C++ code for bugs, undefined behavior, and style issues. Suggest improvements.');
+  });
+
+  aiInputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      btnAiSend.click();
+    }
+  });
+</script>
+</body>
+</html>
